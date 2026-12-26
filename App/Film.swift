@@ -1,6 +1,7 @@
 import CoreImage
 import Foundation
 import Metal
+import UIKit
 
 struct Film: Codable, Identifiable, Equatable {
     var id: String
@@ -13,9 +14,14 @@ struct Film: Codable, Identifiable, Equatable {
     var grain: Float
     var halo: Float
     var bloom: Float
+    var amount: Float? = nil
+    // Studio v2 embeds one 33³ SDR table, RGB16 little endian, red fastest.
+    var cube16: Data? = nil
+    static let maxBytes = 8 * 1024 * 1024
+    static let cubeBytes = 33 * 33 * 33 * 6
 
     static func decode(_ data: Data) throws -> [Film] {
-        guard data.count <= 128 * 1024 else { throw CocoaError(.fileReadTooLarge) }
+        guard data.count <= maxBytes else { throw CocoaError(.fileReadTooLarge) }
         let films = try JSONDecoder().decode([Film].self, from: data)
         guard (1...40).contains(films.count), Set(films.map(\.id)).count == films.count,
               films.allSatisfy({ f in
@@ -25,6 +31,8 @@ struct Film: Codable, Identifiable, Equatable {
                   f.shadows.allSatisfy { (-0.25...0.25).contains($0) } &&
                   (0.4...2).contains(f.contrast) && (0...0.25).contains(f.fade) &&
                   (0...2).contains(f.saturation) &&
+                  (0...1).contains(f.amount ?? 1) &&
+                  (f.cube16 == nil || f.cube16?.count == cubeBytes) &&
                   [f.grain, f.halo, f.bloom].allSatisfy { (0...1).contains($0) }
               }) else { throw CocoaError(.fileReadCorruptFile) }
         return films
@@ -43,6 +51,16 @@ struct Film: Codable, Identifiable, Equatable {
     func makeCube() -> Data {
         var samples = [Float]()
         samples.reserveCapacity(33 * 33 * 33 * 4)
+        if let bytes = cube16, bytes.count == Self.cubeBytes {
+            for i in stride(from: 0, to: bytes.count, by: 6) {
+                for j in [i, i+2, i+4] {
+                    let value = UInt16(bytes[j]) | (UInt16(bytes[j+1]) << 8)
+                    samples.append(Float(value) / 65535)
+                }
+                samples.append(1)
+            }
+            return samples.withUnsafeBytes { Data($0) }
+        }
         for b in 0...32 {
             for g in 0...32 {
                 for r in 0...32 {
@@ -73,6 +91,7 @@ struct Look {
 
     init(_ film: Film) {
         self.film = film
+        amount = film.amount ?? 1
         cube = film.makeCube()
         grain = film.grain
         halo = film.halo
@@ -81,6 +100,7 @@ struct Look {
 
     var recipe: Film {
         var f = film
+        f.amount = amount
         f.grain = grain
         f.halo = halo
         f.bloom = bloom
@@ -93,6 +113,20 @@ final class Lab {
     static let shared = Lab()
     let device = MTLCreateSystemDefaultDevice()
     let context: CIContext
+
+    // Opaque monochrome noise. Center the field at neutral gray before overlay.
+    private static let grainTile: CIImage = {
+        var state: UInt32 = 0x5eeda135
+        var pixels = [UInt8]()
+        pixels.reserveCapacity(512 * 512 * 4)
+        for _ in 0..<(512 * 512) {
+            state = state &* 1664525 &+ 1013904223
+            let v = UInt8(state >> 24)
+            pixels.append(contentsOf: [v, v, v, 255])
+        }
+        return CIImage(bitmapData: Data(pixels), bytesPerRow: 512*4,
+                       size: CGSize(width: 512, height: 512), format: .RGBA8, colorSpace: nil)
+    }()
 
     private init() {
         let options: [CIContextOption: Any] = [.workingColorSpace: Self.space,
@@ -140,14 +174,19 @@ final class Lab {
                     parameters: [kCIInputBackgroundImageKey: image])
             }
         }
-        if !lite && look.grain > 0, let random = CIFilter(name: "CIRandomGenerator")?.outputImage {
-            let scale = max(1, side / 1150)
-            let noise = random.transformed(by: CGAffineTransform(scaleX: scale, y: scale)
-                .translatedBy(x: CGFloat(seed % 997), y: CGFloat((seed / 7) % 991)))
-                .cropped(to: rect).applyingFilter("CIColorMatrix", parameters: [
-                    "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
-                    "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 1)])
-                .applyingFilter("CIColorControls", parameters: ["inputSaturation": 0, "inputContrast": look.grain])
+        if !lite && look.grain > 0 {
+            let scale = max(1, side / 2100)
+            let tiled = Self.grainTile.applyingFilter("CIAffineTile",
+                parameters: [kCIInputTransformKey: NSValue(cgAffineTransform: .identity)])
+            func layer(_ factor: CGFloat, _ shift: CGFloat) -> CIImage {
+                let t = CGAffineTransform(scaleX: scale*factor, y: scale*factor)
+                    .translatedBy(x: CGFloat(seed % 509) + shift, y: CGFloat(seed % 503))
+                return tiled.transformed(by: t).cropped(to: rect)
+            }
+            let field = layer(1, 0).applyingFilter("CIDissolveTransition", parameters: [
+                kCIInputTargetImageKey: layer(1.93, 137), kCIInputTimeKey: 0.24])
+            let strength = CGFloat(look.grain) * 0.24
+            let noise = tint(field, strength, strength, strength, bias: 0.5 - strength/2)
             image = noise.applyingFilter("CIOverlayBlendMode", parameters: [kCIInputBackgroundImageKey: image])
         }
         if look.amount < 1 {

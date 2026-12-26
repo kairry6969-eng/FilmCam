@@ -1,8 +1,8 @@
 [
-  {"id":"P400","title":"暖瓷","rgb":[1.04,1,0.96],"shadows":[-0.008,0.01,0.018],"contrast":0.89,"fade":0.038,"saturation":0.86,"grain":0.12,"halo":0.08,"bloom":0.14},
-  {"id":"G200","title":"落日","rgb":[1.09,1.018,0.9],"shadows":[0.0,0.01,0.042],"contrast":1.06,"fade":0.032,"saturation":1.1,"grain":0.2,"halo":0.1,"bloom":0.08},
-  {"id":"F400","title":"青雨","rgb":[0.965,1.04,1.04],"shadows":[-0.015,0.038,0.02],"contrast":0.85,"fade":0.052,"saturation":0.82,"grain":0.13,"halo":0.04,"bloom":0.12},
-  {"id":"V50","title":"山岚","rgb":[1.02,0.986,1.05],"shadows":[0.008,-0.013,0.025],"contrast":1.21,"fade":0.005,"saturation":1.34,"grain":0.065,"halo":0.0,"bloom":0.03},
-  {"id":"H400","title":"银影","rgb":[1,1,1],"shadows":[0,0,0],"contrast":1.16,"fade":0.025,"saturation":0,"grain":0.32,"halo":0.0,"bloom":0.045},
-  {"id":"T800","title":"霓虹","rgb":[0.94,1.01,1.105],"shadows":[-0.022,0.016,0.057],"contrast":1.08,"fade":0.02,"saturation":1.04,"grain":0.27,"halo":0.85,"bloom":0.24}
+  {"id":"P400","title":"暖瓷","rgb":[1.04,1,0.96],"shadows":[-0.008,0.01,0.018],"contrast":0.89,"fade":0.038,"saturation":0.86,"grain":0,"halo":0,"bloom":0},
+  {"id":"G200","title":"落日","rgb":[1.09,1.018,0.9],"shadows":[0.0,0.01,0.042],"contrast":1.06,"fade":0.032,"saturation":1.1,"grain":0,"halo":0,"bloom":0},
+  {"id":"F400","title":"青雨","rgb":[0.965,1.04,1.04],"shadows":[-0.015,0.038,0.02],"contrast":0.85,"fade":0.052,"saturation":0.82,"grain":0,"halo":0,"bloom":0},
+  {"id":"V50","title":"山岚","rgb":[1.02,0.986,1.05],"shadows":[0.008,-0.013,0.025],"contrast":1.21,"fade":0.005,"saturation":1.34,"grain":0,"halo":0,"bloom":0},
+  {"id":"H400","title":"银影","rgb":[1,1,1],"shadows":[0,0,0],"contrast":1.16,"fade":0.025,"saturation":0,"grain":0,"halo":0,"bloom":0},
+  {"id":"T800","title":"霓虹","rgb":[0.94,1.01,1.105],"shadows":[-0.022,0.016,0.057],"contrast":1.08,"fade":0.02,"saturation":1.04,"grain":0,"halo":0,"bloom":0}
 ]

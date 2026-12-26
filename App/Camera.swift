@@ -130,7 +130,7 @@ final class Camera: NSObject, ObservableObject {
             fmt.supportedMaxPhotoDimensions.contains { Int($0.width) * Int($0.height) >= 47_000_000 }
         }
         let info = [
-            "拾光 0.1 · \(device.localizedName)",
+            "拾光 0.2 · \(device.localizedName)",
             "当前格式照片尺寸 " + sizes.joined(separator: " / "),
             "当前配置 ProRAW \(raw ? "支持" : "不可用")",
             "主摄存在 48MP 格式 \(high ? "是" : "否")",

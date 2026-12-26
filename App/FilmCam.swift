@@ -67,7 +67,11 @@ struct CameraScreen: View {
         .onAppear {
             let url = Storage.documents.appendingPathComponent("my-films.json")
             if let bytes = try? Data(contentsOf: url), let saved = try? Film.decode(bytes) {
-                catalog = saved
+                catalog = saved.map { item in
+                    var f = item
+                    if f.amount == nil { f.grain = 0 }
+                    return f
+                }
             }
             choose(catalog.first { $0.id == last } ?? catalog[0])
             if phase == .active { camera.activate(true) }
@@ -179,6 +183,8 @@ struct Tuning: View {
     @Environment(\.dismiss) private var dismiss
     @State private var importing = false
     @State private var notice = ""
+    @State private var replacement: [Film] = []
+    @State private var confirmReplace = false
 
     private func row(_ name: String, _ value: Binding<Float>) -> some View {
         HStack {
@@ -198,14 +204,17 @@ struct Tuning: View {
                     row("泛光", $look.bloom)
                 }
                 Section("配方") {
-                    Button("保存本卷参数（浓度除外）") {
+                    Button("保存本卷参数") {
                         let edited = look.recipe
                         persist(catalog.map { $0.id == edited.id ? edited : $0 }, id: edited.id)
                     }
-                    Button("从文件导入整套 JSON 配方") { importing = true }
-                    Button("恢复内置配方") { persist(Film.stock, id: look.film.id) }
+                    Button("从电脑导入配方 · JSON") { importing = true }
+                    Button("恢复内置配方") {
+                        replacement = Film.stock
+                        confirmReplace = true
+                    }
                     if !notice.isEmpty { Text(notice).font(.footnote) }
-                    Text("导入会替换当前配方库。可在「文件」中备份 my-films.json。")
+                    Text("电脑导出的单卷会添加到最前面。整套导入前可在「文件」备份 my-films.json。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("拍摄") {
@@ -221,6 +230,15 @@ struct Tuning: View {
             .navigationTitle(look.film.id + " · " + look.film.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("完成") { dismiss() } }
+            .alert("替换现有配方库？", isPresented: $confirmReplace) {
+                Button("取消", role: .cancel) { replacement = [] }
+                Button("替换", role: .destructive) {
+                    if let first = replacement.first { persist(replacement, id: first.id) }
+                    replacement = []
+                }
+            } message: {
+                Text("现有配方将被替换为 \(replacement.count) 款配方。")
+            }
             .onChange(of: [look.amount, look.grain, look.halo, look.bloom]) { _, _ in apply() }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
                 do {
@@ -228,9 +246,22 @@ struct Tuning: View {
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                     let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                    guard size <= 131072 else { throw CocoaError(.fileReadTooLarge) }
+                    guard size <= Film.maxBytes else { throw CocoaError(.fileReadTooLarge) }
                     let films = try Film.decode(Data(contentsOf: url))
-                    persist(films, id: films[0].id)
+                    if films.count == 1, var added = films.first, added.cube16 != nil {
+                        if let same = catalog.first(where: { $0 == added }) {
+                            choose(same)
+                            notice = "已选中已有配方"
+                            return
+                        }
+                        if catalog.contains(where: { $0.id == added.id }) {
+                            added.id = "L" + String(UUID().uuidString.prefix(5))
+                        }
+                        persist([added] + catalog, id: added.id)
+                    } else {
+                        replacement = films
+                        confirmReplace = true
+                    }
                 } catch { notice = "导入失败，原配方未变。" + error.localizedDescription }
             }
         }
@@ -238,7 +269,11 @@ struct Tuning: View {
 
     private func persist(_ films: [Film], id: String) {
         do {
-            let data = try JSONEncoder().encode(films)
+            guard films.count <= 40 else { notice = "配方库已满，最多 40 款"; return }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.withoutEscapingSlashes]
+            let data = try encoder.encode(films)
+            guard data.count <= Film.maxBytes else { notice = "配方库超过 8 MB，未写入"; return }
             try data.write(to: Storage.documents.appendingPathComponent("my-films.json"), options: .atomic)
             catalog = films
             choose(films.first { $0.id == id } ?? films[0])
