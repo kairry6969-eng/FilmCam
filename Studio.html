@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>拾光 35 · 配方暗房</title>
+<style>
+*{box-sizing:border-box}body{background:#151614;color:#f3ecd8;font:15px system-ui;margin:auto;max-width:1320px;padding:3vw}
+header,footer,.actions,label,.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:22px;margin:0;letter-spacing:2px}b,output{color:#eeba69}small,footer,p{font-size:12px;color:#aba899;line-height:1.8}
+main{display:grid;grid-template-columns:minmax(0,1fr) 305px;margin:24px 0;gap:28px}
+section{background:#0c0c0b;display:grid;place-items:center;min-height:350px;border-radius:6px;overflow:hidden}
+canvas{max-width:100%;max-height:75vh;touch-action:none;user-select:none;cursor:crosshair}
+button,.upload{border:1px solid #494941;background:#22241f;padding:11px 16px;color:inherit;border-radius:5px;cursor:pointer;font:inherit}
+button:hover,.upload:hover{border-color:#eeba69}button:active,.on,.upload{background:#eeba69;color:#201808}
+#films{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:16px 0 26px}
+#films button{padding:10px 4px}#films small{display:block;font:12px monospace;margin-top:4px;color:inherit}
+input{accent-color:#eeba69;width:100%;margin:3px 0 18px}
+.top{border-top:1px solid #424239;padding-top:16px}footer{border-top:1px solid #424239;padding:16px 0}
+@media(max-width:760px){main{display:block}section{min-height:180px;margin-bottom:15px}canvas{max-height:44vh}h1{font-size:18px}}
+</style>
+<header><h1>拾光 <b>35</b>　配方暗房</h1><div class="actions"><button id="demo">测试图</button><label class="upload">拍照 / 选图<input hidden type="file" accept="image/*" id="file"></label></div></header>
+<main><section><canvas id="out"></canvas></section>
+<aside><div class="top"><b id="title"></b><small>按住画面对比原片</small></div>
+<div id="films"></div><div id="params"></div>
+<div class="actions"><button id="reset">重置本卷</button><button id="json">导出整套配方</button></div>
+<p>将 JSON 导入 iPhone 调色页即可试拍。预览缩放至最长边 1600 像素，光晕和颗粒为近似效果。</p>
+<button id="save">保存预览 JPEG ↓</button>
+</aside></main>
+<footer><span id="info">测试图 · 明暗与色彩</span><span>所有照片仅在本机处理　 /　 SDR · sRGB</span></footer>
+<script>
+const stock = [
+  {"id":"P400","title":"暖瓷","rgb":[1.04,1,0.96],"shadows":[-0.008,0.01,0.018],"contrast":0.89,"fade":0.038,"saturation":0.86,"grain":0.12,"halo":0.08,"bloom":0.14},
+  {"id":"G200","title":"落日","rgb":[1.09,1.018,0.9],"shadows":[0.0,0.01,0.042],"contrast":1.06,"fade":0.032,"saturation":1.1,"grain":0.2,"halo":0.1,"bloom":0.08},
+  {"id":"F400","title":"青雨","rgb":[0.965,1.04,1.04],"shadows":[-0.015,0.038,0.02],"contrast":0.85,"fade":0.052,"saturation":0.82,"grain":0.13,"halo":0.04,"bloom":0.12},
+  {"id":"V50","title":"山岚","rgb":[1.02,0.986,1.05],"shadows":[0.008,-0.013,0.025],"contrast":1.21,"fade":0.005,"saturation":1.34,"grain":0.065,"halo":0.0,"bloom":0.03},
+  {"id":"H400","title":"银影","rgb":[1,1,1],"shadows":[0,0,0],"contrast":1.16,"fade":0.025,"saturation":0,"grain":0.32,"halo":0.0,"bloom":0.045},
+  {"id":"T800","title":"霓虹","rgb":[0.94,1.01,1.105],"shadows":[-0.022,0.016,0.057],"contrast":1.08,"fade":0.02,"saturation":1.04,"grain":0.27,"halo":0.85,"bloom":0.24}
+]
+const $=id=>document.getElementById(id)
+const films=JSON.parse(JSON.stringify(stock)), out=$("out"), ctx=out.getContext("2d")
+const src=document.createElement("canvas"), sc=src.getContext("2d",{willReadFrequently:true})
+let active=0,base,current
+/*curve*/
+function curve(r,g,b,f){
+ const y=.299*r+.587*g+.114*b
+ return [r,g,b].map((v,i)=>{
+  const c=(y+(v-y)*f.saturation)*f.rgb[i]
+  const x=Math.max(0,(c-.45)*f.contrast+.45+f.shadows[i]*(1-y)**2)
+  return f.fade+(1-f.fade)*(x>.76?.76+.24*(1-Math.exp(-(x-.76)/.24)):x)
+ })
+}
+/*curve*/
+function render(){
+ const f=films[active], w=src.width,h=src.height
+ const img=ctx.createImageData(w,h), mask=ctx.createImageData(w,h)
+ let n=33
+ for(let i=0;i<base.data.length;i+=4){
+  const [r,g,b]=[base.data[i]/255,base.data[i+1]/255,base.data[i+2]/255]
+  const rgb=curve(r,g,b,f)
+  n=(Math.imul(1664525,n)+1013904223)>>>0
+  const grain=(n/4294967296-.5)*f.grain
+  for(let j=0;j<3;j++){
+   const v=rgb[j]
+   img.data[i+j]=255*(v+2*grain*Math.min(v,1-v))
+   mask.data[i+j]=255*Math.max(0,(.299*r+.587*g+.114*b-.77)*5)
+  }
+  mask.data[i+3]=img.data[i+3]=255
+ }
+ ctx.putImageData(img,0,0)
+ const m=document.createElement("canvas");m.width=w;m.height=h
+ const mc=m.getContext("2d"); mc.putImageData(mask,0,0)
+ ctx.save();ctx.globalCompositeOperation="screen"
+ for(const [a,c,r] of [[f.bloom,"white",.024],[f.halo,"rgb(166,22,4)",.009]]){
+  if(a===0)continue
+  mc.globalCompositeOperation="multiply";mc.fillStyle=c;mc.fillRect(0,0,w,h)
+  ctx.filter="blur("+Math.max(1,Math.min(w,h)*r)+"px)";ctx.globalAlpha=a;ctx.drawImage(m,0,0)
+ }
+ ctx.restore();current=ctx.getImageData(0,0,w,h)
+}
+function select(k){
+ active=k
+ const f=films[k]
+ $("title").textContent=f.title+" / "+f.id
+ $("films").replaceChildren(...films.map((item,i)=>{
+  const b=document.createElement("button");b.innerHTML=item.title+"<small>"+item.id+"</small>"
+  b.className=k===i?"on":"";b.onclick=()=>select(i);return b
+ }))
+ $("params").replaceChildren()
+ for(const [key,label,min,max] of [["contrast","反差",.4,2],["saturation","饱和度",0,2],["grain","颗粒",0,1],["halo","红晕",0,1],["bloom","泛光",0,1]]){
+  const l=document.createElement("label"),a=document.createElement("input"),o=document.createElement("output")
+  a.type="range";a.min=min;a.max=max;a.step=.01;a.value=f[key];a.id=key;l.htmlFor=key
+  l.textContent=label;l.append(o);o.value=f[key].toFixed(2)
+  a.oninput=()=>{f[key]=+a.value;o.value=f[key].toFixed(2)}
+  a.onchange=render;$("params").append(l,a)
+ }
+ render()
+}
+function show(text){
+ out.width=src.width;out.height=src.height;base=sc.getImageData(0,0,src.width,src.height)
+ $("info").textContent=text+" · "+src.width+" × "+src.height
+ select(active)
+}
+function demo(){
+ src.width=1080;src.height=810
+ const g=sc.createLinearGradient(0,0,0,810)
+ ;["#354e73","#e38c72","#ffd891","#3e5054","#112633"].forEach((c,i)=>g.addColorStop(i/4,c))
+ sc.fillStyle=g;sc.fillRect(0,0,1080,810)
+ sc.fillStyle="#fffce3";sc.beginPath();sc.arc(718,307,83,0,Math.PI*2);sc.fill()
+ for(let i=0;i<3;i++){
+  sc.fillStyle=["#a86762","#68434c","#292b37"][i]
+  sc.beginPath();sc.moveTo(0,555)
+  for(let x=0;x<=1080;x+=6)sc.lineTo(x,385+i*67+Math.sin(x/130+i)*45+Math.sin(x/45)*12+Math.sin(x/11)*3)
+  sc.lineTo(1080,555);sc.fill()
+ }
+ for(let i=0;i<75;i++){sc.fillStyle="rgba(255,219,165,"+(.85-i/95)+")";sc.fillRect(700+Math.sin(i*41)*i,555+i*2.6,38+Math.cos(i*12)*25,1.35)}
+ const colors=["#d69d80","#9b634e","#612e22","#dc3e35","#f4ad36","#659444","#379e93","#234998","#60468e","#bd6280"]
+ colors.forEach((c,i)=>{sc.fillStyle=c;sc.fillRect(40+i*100,39,100,54)})
+ for(let i=0;i<20;i++){sc.fillStyle="hsl(0 0% "+i*100/19+"%)";sc.fillRect(40+i*50,726,50,45)}
+ show("日落测试图")
+}
+$("file").onchange=async e=>{
+ const file=e.target.files[0];if(!file)return
+ try{
+ const img=await createImageBitmap(file);const s=Math.min(1,1600/Math.max(img.width,img.height))
+ src.width=Math.max(1,Math.round(img.width*s));src.height=Math.max(1,Math.round(img.height*s))
+ sc.drawImage(img,0,0,src.width,src.height);img.close();show(file.name)
+ }catch{$("info").textContent="浏览器无法解码，请改用 JPG 或 PNG"}
+}
+out.onpointerdown=e=>{out.setPointerCapture(e.pointerId);ctx.putImageData(base,0,0)}
+out.onlostpointercapture=()=>ctx.putImageData(current,0,0)
+$("reset").onclick=()=>{films[active]=JSON.parse(JSON.stringify(stock[active]));select(active)}
+$("demo").onclick=demo
+function download(blob,name){
+ const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+$("json").onclick=()=>download(new Blob([JSON.stringify(films,null,2)],{type:"application/json"}),"my-films.json")
+$("save").onclick=()=>out.toBlob(b=>download(b,films[active].id+".jpg"),"image/jpeg",.95)
+demo()
+</script></html>

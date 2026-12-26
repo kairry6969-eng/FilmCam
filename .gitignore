@@ -1,0 +1,13 @@
+*.xcodeproj/
+DerivedData/
+build/
+.DS_Store
+*.ipa
+*.mobileprovision
+*.p12
+.env*
+node_modules/
+iPhone胶片模拟相机方案*.md
+local/
+*.xcuserstate
+*.zip
